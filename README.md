@@ -1,4 +1,4 @@
-# Filings review: an AI-written quarterly review where every number is checked
+# Financial reporting system: an AI-written quarterly review where every number is checked
 
 One command turns a company's SEC filings into a three-page quarterly business review for a CFO.
 Code does the arithmetic. Claude writes the commentary, and must cite a source fact behind every number.
@@ -7,7 +7,12 @@ Only an approved draft becomes the report. First company: **Logitech (LOGI), Q2 
 
 [![First page of the Logitech Q2 FY2027 review](docs/report-page1.png)](output/report.pdf)
 
-**[Read the full report (PDF, 3 pages)](output/report.pdf)**. In this run, 55 numbers in the text were matched to 51 facts, and the first draft passed the checker.
+**[Read the full report (PDF, 3 pages)](output/report.pdf)**
+
+**In short**
+- Turns Logitech's SEC filings into a three-page quarterly review, plus a [Tableau dashboard](#interactive-dashboard) of 70 quarters of margins, cash flow and working capital.
+- Restored 40 quarters of missing net income: Logitech used a different filing tag for ten years, and the import now reads both ([how it was found](#three-things-that-went-wrong-while-building-it)).
+- A check matched all 55 numbers in Claude's Q2 FY2027 commentary to their 51 source facts before approval. The first draft passed.
 
 ## Interactive dashboard
 
