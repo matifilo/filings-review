@@ -77,6 +77,19 @@ def test_flagged_figure_must_be_reported():
     assert any("Data caveats must report the flagged figure" in e for e in errors)
 
 
+def test_year_to_date_figures_must_say_they_include_a_flagged_quarter():
+    # 6M FY2027 net income grew 31.3%, all of it from the flagged Q1 FY2027 (Q2 alone grew 5.5%)
+    pack = json.loads(json.dumps(PACK))
+    for flag in pack["data_flags"]:
+        flag["inside"] = "6M FY2027"  # facts.py adds this to a flag on a quarter of the current fiscal year
+    assert validate.check(GOOD, pack) == []  # 'both flagged figures feed into the 6M FY2027 results'
+    bullet = ("- **Effect on the half-year:** both flagged figures feed into the 6M FY2027 results, including "
+              "net income growth of 31.3% [F:ytd.net_income_yoy].\n")
+    assert bullet in GOOD
+    errors = validate.check(GOOD.replace(bullet, ""), pack)
+    assert any("The 6M FY2027 figures include Q1 FY2027, which is flagged" in e for e in errors)
+
+
 def test_too_short_a_review_is_caught():
     headline_only = GOOD.split("## Growth and profitability")[0]
     errors = validate.check(headline_only, PACK)
@@ -130,17 +143,102 @@ def test_html_is_caught():
     assert any("Remove the HTML '<b>'" in e for e in errors)
 
 
+# ---------- the second outside review: a right number with a wrong claim around it ----------
+
+def test_added_sign_is_caught():
+    # net income grew 5.5%; a minus sign written before it says the opposite
+    errors = errors_after(SENTENCE, "Net income growth was -5.5% [F:cur.net_income_yoy].")
+    assert any("has the wrong sign: the fact is 5.5%" in e for e in errors)
+
+
+def test_direction_word_after_the_number_is_caught():
+    errors = errors_after(SENTENCE, "Net income was 5.5% [F:cur.net_income_yoy] lower than a year earlier.")
+    assert any("the word says it went down, but the fact is 5.5%" in e for e in errors)
+
+
+@pytest.mark.parametrize("sentence", [
+    "Net income rose 5.5% [F:cur.net_income_yoy] to USD 170.7m [F:ly.net_income].",  # last year's, as this year's
+    "Gross margin this quarter was 49.5% [F:q1_fy2027.gross_margin].",                # last quarter's, as this one's
+])
+def test_figure_from_another_period_must_say_so(sentence):
+    errors = errors_after(SENTENCE, sentence)
+    assert any("but its sentence does not say so" in e for e in errors)
+
+
+@pytest.mark.parametrize("sentence, named", [
+    ("Free cash flow was USD 163.6m [F:cur.operating_cash_flow].", "free cash flow"),
+    ("Gross margin was 16.5% [F:cur.operating_margin].", "gross margin"),
+    ("Inventory days were 55 days [F:cur.dso_days].", "inventory days"),
+])
+def test_figure_under_another_measures_name_is_caught(sentence, named):
+    errors = errors_after(SENTENCE, sentence)
+    assert any(f"but the words before it name {named}" in e for e in errors)
+
+
+@pytest.mark.parametrize("sentence", [
+    "Revenue was USD 1,218.8m [F:cur.revenue] in Q2 FY2027, up 5.5% [F:cur.net_income_yoy].",  # net income's growth
+    "Cash stood at USD 1,507.6m [F:cur.cash], up from USD 517.7m [F:ly.inventory] a year earlier.",
+])
+def test_figure_joined_to_another_measure_is_caught(sentence):
+    # nothing names the second figure, so it reads as more of the first one's measure
+    assert any("so it reads as the same measure" in e for e in errors_after(SENTENCE, sentence))
+
+
+def test_period_named_after_the_next_figure_does_not_place_this_one():
+    # 'in Q1 FY2027' places the 49.5% after it, not the 43.4% (a Q2 FY2026 figure that reads as this quarter's)
+    errors = errors_after(SENTENCE, "Gross margin of 43.4% [F:ly.gross_margin] compares with 49.5% "
+                                    "[F:q1_fy2027.gross_margin] in Q1 FY2027.")
+    assert any("43.4% [F:ly.gross_margin] is the Q2 FY2026 figure" in e for e in errors)
+
+
+def test_false_highest_or_lowest_is_caught():
+    # 75 days is the highest of the eight quarters in the pack, not the lowest
+    errors = errors_after(SENTENCE, "Days inventory outstanding of 75 days [F:cur.dio_days] is the lowest of the "
+                                    "last eight quarters.")
+    assert any("'lowest of the last eight quarters' does not fit the numbers" in e for e in errors)
+
+
+def test_reversed_comparison_of_two_figures_is_caught():
+    errors = errors_after(SENTENCE, "Gross margin of 44.9% [F:cur.gross_margin] was higher than the 49.5% "
+                                    "[F:q1_fy2027.gross_margin] of Q1 FY2027.")
+    assert any("'higher' does not fit the numbers" in e for e in errors)
+
+
+@pytest.mark.parametrize("sentence, problem", [
+    ("Management plans buybacks of USD 50M next quarter.", "The number '50' has no [F:id] source"),  # not a '6M'
+    ("Inventory nearly doubled.", "'doubled' is a quantity in words"),
+])
+def test_uncited_quantities_are_caught(sentence, problem):
+    assert any(problem in e for e in errors_after(SENTENCE, sentence))
+
+
 @pytest.mark.parametrize("sentence", [
     "The cash conversion cycle improved to 44 days [F:cur.cash_conversion_cycle_days] "
     "from 46 days [F:ly.cash_conversion_cycle_days].",                       # 'improved' is not 'up'
     "Operating cash flow fell from USD 228.8m [F:ly.operating_cash_flow] to USD 163.6m [F:cur.operating_cash_flow].",
     "A year earlier, net margin was 14.4% [F:ly.net_margin], against 14.8% [F:cur.net_margin] now.",
     "Gross margin fell back to 44.9% [F:cur.gross_margin] from 49.5% [F:q1_fy2027.gross_margin] in Q1 FY2027.",
-    "That was a decline of 0.1% [F:q4_fy2025.revenue_yoy].",
+    "Q4 FY2025 saw a decline of 0.1% [F:q4_fy2025.revenue_yoy].",  # names its quarter: after the 6M figures,
+                                                                   # 'That was a decline' read as the half-year's
     "The 0.1% [F:q4_fy2025.revenue_yoy] fall in Q4 FY2025 was the only one.",
     "For 6M FY2027, net income rose 31.3% [F:ytd.net_income_yoy] to USD 415.7m [F:ytd.net_income].",
     "Compared with Q2 FY2026, revenue rose to USD 1,218.8m [F:cur.revenue].",
     "Q1 FY2027 and Q2 FY2027 gross margins were 49.5% [F:q1_fy2027.gross_margin] and 44.9% [F:cur.gross_margin].",
+    # correct sentences the rules added after the second outside review must let through
+    "Inventory grew faster than revenue, up 7.6% [F:cur.inventory_yoy].",            # two measures named
+    "Revenue growth of 2.8% [F:cur.revenue_yoy] was lower than the 6.9% [F:q1_fy2027.revenue_yoy] of Q1 FY2027.",
+    "Net income was 5.5% [F:cur.net_income_yoy] higher than a year earlier.",
+    "Operating cash flow was 1.25x [F:cur.cash_conversion_ttm] net income over the last twelve months.",
+    "The highest of the last eight quarters was 75 days [F:cur.dio_days] of inventory.",
+    "Selling and marketing expense was 18.0% [F:cur.selling_pct] of revenue, against 16.8% [F:ly.selling_pct].",
+    "Buybacks were below the USD 212.3m [F:ly.free_cash_flow] of free cash flow a year earlier.",
+    "Days inventory outstanding could return to recent levels such as 65 days [F:q4_fy2026.dio_days].",
+    "DSO, DIO and DPO were 55 days [F:cur.dso_days], 75 days [F:cur.dio_days] and 87 days [F:cur.dpo_days].",
+    "Free cash flow of USD 148.8m [F:cur.free_cash_flow] was below the USD 170.8m [F:cur.buybacks] spent on buybacks.",
+    "Buybacks of USD 106.6m [F:ly.buybacks] were below the USD 212.3m [F:ly.free_cash_flow] of free cash flow "
+    "in Q2 FY2026.",                                                     # one period phrase for two figures
+    "For 6M FY2027, revenue rose 4.8% [F:ytd.revenue_yoy]. Net income for the same period was USD 415.7m "
+    "[F:ytd.net_income].",                                               # the period named one sentence before
 ])
 def test_correct_wording_is_not_flagged(sentence):
     assert errors_after(SENTENCE, sentence) == []
@@ -154,5 +252,10 @@ def test_error_injection_catch_rates():
     assert rate["Current and earlier figure swapped"] == 1
     assert rate["Raw HTML"] == 1
     assert rate["Wrong direction (word or minus sign)"] >= 0.9
-    assert rate["Wrong period named"] >= 0.9
+    assert rate["Wrong period named"] >= 0.95
+    # the mistake types added after the second outside review (the checker before it caught 24%, 42%, 18% and 0%)
+    assert rate["Minus sign added"] == 1
+    assert rate["Another period's figure, period not named"] >= 0.95
+    assert rate["Another measure's figure"] >= 0.9
+    assert rate["Highest and lowest swapped"] == 1
     assert false_alarms == 0

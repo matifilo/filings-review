@@ -68,7 +68,8 @@ parts = re.split(r"(?m)^## (.+)$", review)  # ["", "Headline", "text", "Growth a
 sections = {parts[i].strip(): parts[i + 1].strip() for i in range(1, len(parts), 2)}
 
 # The first sentence of the Headline becomes the title; the rest goes underneath it
-first, rest = re.match(r"(.+?\.)\s+(.*)", sections["Headline"], re.S).groups()
+split = re.match(r"(.+?\.)\s+(.*)", sections["Headline"], re.S)  # no match: a one-sentence Headline
+first, rest = split.groups() if split else (sections["Headline"], "")
 title = to_html(first).removeprefix("<p>").removesuffix("</p>")
 dek = to_html(rest)
 main_text = "".join(f"<h2>{name}</h2>{to_html(sections[name])}"
@@ -89,7 +90,8 @@ final = log[-1]
 verification = (f"All {numbers} numbers in the text match the source data ({len(notes)} distinct facts). "
                 f"Passed the automatic check on draft {final['round']}.")
 flag_notes = "".join(f'<p class="flag"><em>a</em> {f["period"]} {f["metric"].lower()} of {f["value"]}: '
-                     f'compared with the {f["compared_with"]}. Verify against the filing.</p>'
+                     f'compared with the {f["compared_with"]}. Verify against the filing.</p>' if f["value"] else
+                     f'<p class="flag"><em>a</em> {f["period"]} {f["metric"].lower()}: {f["compared_with"]}.</p>'
                      for f in pack["data_flags"]) or '<p class="flag">No unusual figures.</p>'
 
 

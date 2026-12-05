@@ -12,7 +12,10 @@
   "All numbers come from the company's 10-Q and 10-K filings (SEC XBRL data).",
   "Q4 figures and most quarterly cash flows are derived: year to date minus the previous year to date.",
   "Cost of goods sold = revenue - gross profit.",
-  "Working-capital days use quarter-end balances over trailing-twelve-month (TTM) flows."
+  "Working-capital days use quarter-end balances over trailing-twelve-month (TTM) flows.",
+  "Margin changes and the cash conversion cycle are calculated from the rounded figures shown.",
+  "Other operating costs = gross margin - the three expense lines - operating margin, as shown, so the margin lines add up.",
+  "Growth is not shown when the year-earlier figure is zero or negative."
  ],
  "facts": [
   {
@@ -156,8 +159,8 @@
    "label": "Cash conversion cycle (TTM)",
    "period": "Q2 FY2027",
    "unit": "days",
-   "value": 44.0,
-   "display": "44 days"
+   "value": 43.0,
+   "display": "43 days"
   },
   {
    "id": "cur.cash_conversion_ttm",
@@ -182,6 +185,14 @@
    "unit": "pct",
    "value": 7.6,
    "display": "7.6%"
+  },
+  {
+   "id": "cur.other_costs_pct",
+   "label": "Other operating costs / revenue",
+   "period": "Q2 FY2027",
+   "unit": "pct",
+   "value": 0.1,
+   "display": "0.1%"
   },
   {
    "id": "ly.revenue",
@@ -352,6 +363,14 @@
    "display": "-0.5%"
   },
   {
+   "id": "ly.other_costs_pct",
+   "label": "Other operating costs / revenue",
+   "period": "Q2 FY2026",
+   "unit": "pct",
+   "value": 0.6,
+   "display": "0.6%"
+  },
+  {
    "id": "cur.gross_margin_change_yoy",
    "label": "Gross margin change vs same quarter last year",
    "period": "Q2 FY2027",
@@ -364,8 +383,8 @@
    "label": "Operating margin change vs same quarter last year",
    "period": "Q2 FY2027",
    "unit": "pp",
-   "value": 0.3,
-   "display": "+0.3 pp"
+   "value": 0.4,
+   "display": "+0.4 pp"
   },
   {
    "id": "ytd.revenue",
@@ -663,14 +682,16 @@
    "metric": "Gross margin",
    "value": "49.5%",
    "compared_with": "median of the other recent quarters, 43.2%",
-   "note": "Unusual move. Report it as a caveat; do not explain it unless the filing does."
+   "note": "Unusual move. Report it as a caveat; the pack does not say why it happened, so do not explain it. It is part of 6M FY2027: say that the 6M FY2027 figures include it. It is also part of the trailing-twelve-month figures (working-capital days, cash conversion).",
+   "inside": "6M FY2027"
   },
   {
    "period": "Q1 FY2027",
    "metric": "Operating margin",
    "value": "21.1%",
-   "compared_with": "same quarter last year, change +6.9 pp",
-   "note": "Unusual move. Report it as a caveat; do not explain it unless the filing does."
+   "compared_with": "same quarter last year, change +7.0 pp",
+   "note": "Unusual move. Report it as a caveat; the pack does not say why it happened, so do not explain it. It is part of 6M FY2027: say that the 6M FY2027 figures include it. It is also part of the trailing-twelve-month figures (working-capital days, cash conversion).",
+   "inside": "6M FY2027"
   }
  ]
 }

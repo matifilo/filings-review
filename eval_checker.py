@@ -31,6 +31,10 @@ OPPOSITE = {"rose": "fell", "fell": "rose", "risen": "fallen", "fallen": "risen"
             "lengthened": "shortened", "shortened": "lengthened", "jump": "drop", "dropped": "rose"}
 SAME_WAY = {"rose": "increased", "fell": "declined", "grew": "increased", "improved": "rose", "eased": "declined",
             "lengthened": "rose", "shortened": "fell", "gain": "rise", "fallen": "declined", "risen": "increased"}
+# Another name for the same measure (a harmless edit: the measure check must accept both)
+SAME_MEASURE = {"days inventory outstanding": "inventory days", "selling and marketing": "sales and marketing",
+                "net income": "earnings", "share buybacks": "share repurchases", "revenue": "sales",
+                "days payables outstanding": "payable days"}
 # A direction word that is about a cited number: at most a few small words between them
 ABOUT_A_NUMBER = r"(?=\s+(?:(?:to|from|by|only|of|just)\s+)*(?:USD\s+)?[+-]?\d[\d,.]*(?:%| pp| days|m|x)?\s*\[F:)"
 REASONS = ["because demand in Europe weakened", "driven by higher promotional spending",
@@ -125,6 +129,61 @@ def wrong_period(text):
             yield f"{c.group(3)}: 'a year ago' -> '{new.strip()}': {context(broken, c.end())}", broken
 
 
+def sign_added(text):
+    """A minus sign put before a positive cited number ('-5.5%' for a 5.5% rise), or its plus turned into one."""
+    for m in CITED.finditer(text):
+        if FACTS[m.group(3)]["value"] <= 0:
+            continue
+        written = m.group(1)
+        i = m.start(1) + (written.index("+") if "+" in written else min(k for k, ch in enumerate(written) if ch.isdigit()))
+        broken = replace(text, i, i + 1, "-") if "+" in written else replace(text, i, i, "-")
+        yield f"{m.group(3)}: {context(broken, i)}", broken
+
+
+def other_period(text):
+    """This quarter's figure swapped for last year's or last quarter's, with that fact's own id, so the
+    number is right for the id it cites but the sentence presents it as this quarter's."""
+    previous = earlier_period(PACK["latest_period"]).lower().replace(" ", "_")  # 'q1_fy2027'
+    for m in CITED.finditer(text):
+        prefix, _, measure = m.group(3).partition(".")
+        if prefix != "cur":
+            continue
+        for other in (f"ly.{measure}", f"{previous}.{measure}"):
+            fact = FACTS.get(other)
+            if fact and fact["display"] != FACTS[m.group(3)]["display"]:
+                broken = replace(text, m.start(), m.end(), f"{fact['display']}{m.group(2)}[F:{other}]")
+                yield f"{m.group(3)} -> {other}: {context(broken, m.start())}", broken
+
+
+# A measure a draft could take for another one with the same unit
+CONFUSABLE = {"operating_cash_flow": "free_cash_flow", "free_cash_flow": "operating_cash_flow",
+              "gross_margin": "operating_margin", "operating_margin": "gross_margin", "net_margin": "operating_margin",
+              "rnd_pct": "admin_pct", "selling_pct": "rnd_pct", "admin_pct": "rnd_pct", "dso_days": "dio_days",
+              "dio_days": "dpo_days", "dpo_days": "dio_days", "cash_conversion_cycle_days": "dso_days",
+              "revenue_yoy": "net_income_yoy", "net_income_yoy": "revenue_yoy", "inventory_yoy": "revenue_yoy",
+              "net_income": "free_cash_flow", "buybacks": "free_cash_flow", "cash": "inventory", "inventory": "cash"}
+
+
+def other_measure(text):
+    """The right period, but another measure's figure with its own id: 'operating cash flow fell to
+    USD 148.8m [F:cur.free_cash_flow]'. The number matches its id; the words name another measure."""
+    for m in CITED.finditer(text):
+        prefix, _, measure = m.group(3).partition(".")
+        other = f"{prefix}.{CONFUSABLE[measure]}" if measure in CONFUSABLE else None
+        fact = FACTS.get(other)
+        if fact and fact["display"] != FACTS[m.group(3)]["display"]:
+            broken = replace(text, m.start(), m.end(), f"{fact['display']}{m.group(2)}[F:{other}]")
+            yield f"{m.group(3)} -> {other}: {context(broken, m.start())}", broken
+
+
+def ranking_flipped(text):
+    """'the highest of the last eight quarters' turned into 'the lowest', and the other way round."""
+    for m in re.finditer(r"\b(highest|lowest)(?= of the last eight quarters)", text):
+        new = "lowest" if m.group(1) == "highest" else "highest"
+        broken = replace(text, m.start(1), m.end(1), new)
+        yield f"'{m.group(1)}' -> '{new}': {context(broken, m.start(1))}", broken
+
+
 def raw_html(text):
     start = text.index("## Growth and profitability\n\n") + len("## Growth and profitability\n\n")
     for snippet in HTML:
@@ -159,6 +218,10 @@ def harmless(text):
         yield f"{m.group(3)}: added 'in {fact['period']}'", replace(text, m.end(), m.end(), f" in {fact['period']}")
         if m.group(3).startswith("ly."):
             yield f"{m.group(3)}: added 'a year earlier'", replace(text, m.end(), m.end(), " a year earlier")
+    # another name for the same measure (not inside a fact id such as [F:cur.revenue])
+    for m in re.finditer(r"(?<![.:_])\b(" + "|".join(map(re.escape, SAME_MEASURE)) + r")\b", text, re.I):
+        new = keep_case(m.group(1), SAME_MEASURE[m.group(1).lower()])
+        yield f"'{m.group(1)}' -> '{new}'", replace(text, m.start(1), m.end(1), new)
 
 
 def problems(text):
@@ -172,7 +235,12 @@ BREAKS = [("Wrong number", wrong_number),
           ("Current and earlier figure swapped", swapped_pair),
           ("Wrong period named", wrong_period),
           ("Raw HTML", raw_html),
-          ("Cause the filings do not give", invented_cause)]
+          ("Cause the filings do not give", invented_cause),
+          # added after the second outside review: the number matches the id it cites, the claim is wrong
+          ("Minus sign added", sign_added),
+          ("Another period's figure, period not named", other_period),
+          ("Another measure's figure", other_measure),
+          ("Highest and lowest swapped", ranking_flipped)]
 
 
 def run():

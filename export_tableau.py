@@ -10,6 +10,8 @@ from pathlib import Path
 
 import pandas as pd
 
+from units import cycle, margin_change
+
 # column -> field name in Tableau, in the order the CSV keeps. "(USD m)" columns are divided by a million.
 FIELDS = {
     "period_end":                  "Quarter end",
@@ -54,9 +56,18 @@ end = pd.to_datetime(df["period_end"])
 df["quarter_label"] = "Q" + df["fiscal_quarter"].astype(str) + " FY" + (df["fiscal_year"] % 100).astype(str).str.zfill(2)
 df["period_label"] = (end - pd.DateOffset(months=2)).dt.strftime("%b") + "\N{EN DASH}" + end.dt.strftime("%b %Y")
 
-# 2) Cash conversion cycle vs the same quarter a year earlier (for the KPI header)
-ccc = dict(zip(df["period_end"], df["cash_conversion_cycle_days"]))
+# 2) Figures built from other figures use the rounded ones the dashboard shows, as the report does
+#    (units.py): the cash conversion cycle is DSO + DIO - DPO as shown, and a margin change is the
+#    difference of the two margins as shown, so 16.5% against 16.1% reads +0.4 pp, not +0.3 pp.
+df["cash_conversion_cycle_days"] = pd.to_numeric(
+    [cycle(*days) for days in zip(df["dso_days"], df["dio_days"], df["dpo_days"])])
 year_earlier = (end - pd.DateOffset(years=1)).dt.strftime("%Y-%m-%d")
+for margin in ("gross_margin", "operating_margin"):
+    before = year_earlier.map(dict(zip(df["period_end"], df[margin])))
+    df[f"{margin}_change_yoy"] = pd.to_numeric(
+        [margin_change(now, then) for now, then in zip(df[margin], before)])
+# Cash conversion cycle vs the same quarter a year earlier (for the KPI header)
+ccc = dict(zip(df["period_end"], df["cash_conversion_cycle_days"]))
 df["ccc_change_yoy"] = df["cash_conversion_cycle_days"] - year_earlier.map(ccc)
 
 # 3) Data flags: the same unusual quarters the report flags, taken from the facts pack
@@ -65,7 +76,8 @@ if pack["latest_period_end"] != df["period_end"].iloc[-1]:
     raise SystemExit("The facts pack does not match the database: run facts.py first.")
 notes = {}
 for f in pack["data_flags"]:
-    notes.setdefault(f["period"], []).append(f"{f['metric']} {f['value']} ({f['compared_with']})")
+    notes.setdefault(f["period"], []).append(" ".join(filter(None, (f["metric"], f["value"])))
+                                             + f" ({f['compared_with']})")
 pack_label = "Q" + df["fiscal_quarter"].astype(str) + " FY" + df["fiscal_year"].astype(str)  # 'Q1 FY2027', as in facts.py
 if not set(notes) <= set(pack_label):
     raise SystemExit(f"A data flag names a quarter that is not in the table: {set(notes) - set(pack_label)}")
@@ -107,4 +119,24 @@ for name in out.columns.drop("Data flag"):
             spans.append(first if start == i else f"{first} to {last}")
             start = following
     print(f"  {name}: {len(empty)}  ({', '.join(spans)})")
+
+# 7) Restatements. A later filing that restated a full year but never its nine months would put the whole
+#    restatement into Q4; such quarters are calculated from the figures as first reported (sql/views.sql).
+#    And years whose four quarters still do not add up to the full year mix bases: some quarters were
+#    restated by a later filing, some never filed again. Both are listed, so nobody reads them as clean.
+quarter_name = dict(zip(df["period_end"], df["quarter_label"]))
+restated = pd.read_sql_query("SELECT * FROM restated_quarters ORDER BY period_end, line_item", con)
+print("Quarters calculated from figures as first reported (a later filing restated only part of the year):")
+for r in restated.itertuples():
+    print(f"  {quarter_name.get(r.period_end, r.period_end)} {r.line_item}: USD {r.first / 1e6:,.1f}m "
+          f"(mixing the newest figures would give USD {r.newest / 1e6:,.1f}m)")
+years = pd.read_sql_query("""SELECT * FROM annual_check
+                             WHERE n_quarters = 4 AND ABS(quarters - full_year) > MAX(500000, 0.005 * ABS(full_year))
+                             ORDER BY year_end, line_item""", con)
+print("Years whose four quarters do not add up to the full year reported (quarters on mixed bases):")
+for r in years.itertuples():
+    first = "" if r.full_year_first is None or pd.isna(r.full_year_first) else \
+        f", first reported as USD {r.full_year_first / 1e6:,.1f}m"
+    print(f"  FY{r.year_end[:4]} {r.line_item}: quarters add up to USD {r.quarters / 1e6:,.1f}m, "
+          f"the full year is USD {r.full_year / 1e6:,.1f}m{first}")
 print("Saved: output\\kpi_quarterly.csv and output\\kpi_quarterly.xlsx")
