@@ -78,7 +78,7 @@ def test_flagged_figure_must_be_reported():
 
 
 def test_year_to_date_figures_must_say_they_include_a_flagged_quarter():
-    # 6M FY2027 net income grew 31.3%, all of it from the flagged Q1 FY2027 (Q2 alone grew 5.5%)
+    # 6M FY2027 net income grew 31.3%, nine-tenths of it from the flagged Q1 FY2027 (Q2 alone grew 5.5%)
     pack = json.loads(json.dumps(PACK))
     for flag in pack["data_flags"]:
         flag["inside"] = "6M FY2027"  # facts.py adds this to a flag on a quarter of the current fiscal year

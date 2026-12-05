@@ -173,7 +173,7 @@ for line_item, period_end in con.execute("SELECT line_item, period_end FROM rest
                                        "calculated from the figures as first reported",
                       "note": "Report it as a caveat: this quarter is on the basis first reported, not the restated one."})
 # A flagged quarter inside this fiscal year is part of the year-to-date figures: 6M FY2027 net income growth
-# of 31.3% comes from the flagged Q1 (Q2 alone grew 5.5%), so the review must say the 6M figures include it
+# of 31.3% comes mostly from the flagged Q1 (Q2 alone grew 5.5%), so the review must say the 6M figures include it
 for flag in flags:
     year, quarter = int(flag["period"][-4:]), int(flag["period"][1])
     if year == latest["fiscal_year"] and quarter <= latest["fiscal_quarter"] and latest["fiscal_quarter"] > 1:
